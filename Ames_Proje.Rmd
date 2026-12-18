@@ -11,6 +11,16 @@ output:
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+
+# Gerekli paketler: eksikse bir kez kurulur
+paketler <- c("here")
+for (p in paketler) {
+  if (!requireNamespace(p, quietly = TRUE)) install.packages(p)
+}
+
+# here(): dosya yollarını her zaman proje klasörüne göre kurar.
+# Böylece kod konsolda da, Knit ile de aynı dosyayı bulur.
+library(here)
 ```
 
 # Araştırma sorusu ve hipotezler
@@ -24,30 +34,32 @@ knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
 
 # Adım 1 — Veriyi içe aktar ve tanı
 
-```{r}
-# check.names = TRUE: "Gr Liv Area" gibi boşluklu adlar "Gr.Liv.Area" olur
-ames <- read.csv("data/raw/AmesHousing.csv", stringsAsFactors = FALSE, check.names = TRUE)
+```{r veri-yukle}
+ames <- read.csv(here("data", "raw", "AmesHousing.csv"),
+                 stringsAsFactors = FALSE, check.names = TRUE)
 
-dim(ames)            # gözlem ve değişken sayısı
-names(ames)          # bütün değişken adları
-str(ames[, 1:15])    # ilk 15 değişkenin türü
-table(sapply(ames, class))  # kaç değişken sayısal, kaç metin?
+dim(ames)                    # gözlem ve değişken sayısı
+names(ames)                  # bütün değişken adları
+str(ames[, 1:15])            # ilk 15 değişkenin türü
+table(sapply(ames, class))   # kaç değişken sayısal, kaç metin?
 ```
 
-```{r}
-# Hedef değişkene ilk bakış
+```{r hedef-ilk-bakis}
 summary(ames$SalePrice)
 c(ortalama = mean(ames$SalePrice),
   medyan   = median(ames$SalePrice),
   ss       = sd(ames$SalePrice))
 ```
 
-```{r}
-# Odaklandığım değişkenler
+```{r odak-degiskenler}
 summary(ames[, c("Gr.Liv.Area", "Overall.Qual", "Year.Built")])
 table(ames$Overall.Qual)
-length(unique(ames$Neighborhood))        # kaç mahalle var?
-sort(table(ames$Neighborhood))[1:5]      # en az gözlemi olan 5 mahalle
+length(unique(ames$Neighborhood))      # kaç mahalle var?
+sort(table(ames$Neighborhood))[1:5]    # en az gözlemi olan 5 mahalle
 ```
 
-**Yorumum (Adım 1):** ...
+**Yorumum (Adım 1):**
+
+1. Ortalama ile medyan: ...
+2. `Overall.Qual` değişkeninin türü: ...
+3. Az gözlemli mahalleler ve H4: ...
