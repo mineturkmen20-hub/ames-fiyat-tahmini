@@ -60,6 +60,8 @@ sort(table(ames$Neighborhood))[1:5]    # en az gözlemi olan 5 mahalle
 
 **Yorumum (Adım 1):**
 
-1. Ortalama ile medyan: ...
-2. `Overall.Qual` değişkeninin türü: ...
-3. Az gözlemli mahalleler ve H4: ...
+1. **Ortalama ile medyan:** Satış fiyatının ortalaması (180.796 USD) medyandan (160.000 USD) yaklaşık 21.000 USD yüksek. Medyan ortadaki evi gösterir ve uç değerlerden etkilenmez; ortalama ise az sayıdaki çok pahalı evin (en yüksek 755.000 USD) etkisiyle yukarı çekilir. Bu durum fiyat dağılımının **sağa çarpık** olduğunu gösterir. Bu yüzden tipik evin fiyatını anlatırken medyanı kullanacağım ve modelleme aşamasında fiyata logaritmik dönüşüm uygulamayı değerlendireceğim.
+
+2. **`Overall.Qual` değişkeninin türü:** Değişken 1–10 arası tam sayılarla kodlanmış olsa da **sıralı kategorik (ordinal)** bir değişkendir. Değerler arasında bir sıra vardır (7, 5'ten daha kalitelidir), ancak aralıkların eşit olduğu garanti değildir: 4'ten 5'e geçiş ile 9'dan 10'a geçiş aynı kalite farkını ifade etmeyebilir. Değişkenin yalnızca 10 farklı değer alması da onu sürekli bir ölçümden ayırır. Değişken tablosunda türünü "sıralı kategorik (1–10 puan)", rolünü "bağımsız değişken" olarak yazacağım. Modelde hem sayısal hem de faktör olarak denenebilir.
+
+3. **Az gözlemli mahalleler ve H4:** Veride 28 mahalle var, ancak Landmrk'ta yalnızca 1, GrnHill'de 2, Greens'te 8 ev bulunuyor. Bu kadar az gözlemle bir mahallenin "tipik fiyatı" güvenilir biçimde tahmin edilemez: tek bir evin fiyatı o mahallenin ortalamasının tamamını belirler ve sonuç şansa çok bağlı olur. Ayrıca veri eğitim ve test kümesine bölündüğünde bu mahallelerdeki evler kümelerden birinde hiç yer almayabilir ve model o mahalleyi tanımaz. Bu nedenle H4'ü sınarken çok az gözlemi olan mahalleleri "Diğer" adlı tek bir grupta birleştirmeyi planlıyorum.
