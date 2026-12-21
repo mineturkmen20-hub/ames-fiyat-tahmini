@@ -182,3 +182,90 @@ Bu NA'ları **silmedim**, çünkü silseydim havuzu olmayan neredeyse bütün ev
 Gerçekten bilinmeyen değerler (boş hücreler ve sayısal sütunlardaki NA'lar) çok daha az. Bunlar için değişkene göre farklı yöntemler kullandım. En fazla gerçek eksik `Lot.Frontage` (arsa cephesi) değişkeninde (490 ev, %16,7). Bu değişkeni genel medyanla doldurmak yerine her evin **kendi mahallesinin medyanıyla** doldurdum, çünkü aynı mahalledeki evlerin arsa yapıları birbirine benzer. Doldurmadan sonra medyan 68'den 70'e çıktı. Bu küçük değişim, doldurmanın dağılımın merkezini fazla kaydırmadığını gösteriyor. Ancak 490 eve tahmini bir değer atadığım için bu değişkenin değişkenliği gerçekte olduğundan biraz küçük görünebilir ve yorumlarken bu sınırlılığı dikkate almam gerekiyor. Kaplama bilgisi eksik olan 23 evde kaplama tipini "None", alanını 0 yaptım. `Garage.Yr.Blt` değişkenini ise garajı olmayan evlerde anlamsız olduğu ve `Year.Built` ile büyük ölçüde aynı bilgiyi taşıdığı için analizden çıkardım. Bodrum ve garaj bilgileri tutarsız girilmiş 9 satırı (%0,3) sildim. Bu kadar az satırın silinmesi sonuçları etkilemez.
 
 Temizlik sonunda veri setinde **2921 gözlem kaldı ve hiç eksik değer yok.** Temiz veriyi `data/clean/ames_temiz.rds` dosyasına kaydettim ve sonraki adımlarda bu dosyayı kullanacağım.
+
+# Adım 3 — Aykırı değerler
+
+## 3.1 Temiz veriyi yükle
+
+```{r temiz-yukle}
+temiz <- readRDS(here("data", "clean", "ames_temiz.rds"))
+dim(temiz)
+```
+
+## 3.2 IQR yöntemi ile tespit
+
+Hafta 5'te öğrendiğimiz kural: Q1 − 1,5·IQR'nin altında ya da Q3 + 1,5·IQR'nin üstünde kalan değerler **olası aykırı** sayılır. Bu kuralı odaklandığım sayısal değişkenlere uyguluyorum.
+
+```{r iqr-fonksiyon}
+iqr_aykiri <- function(x) {
+  q1 <- quantile(x, 0.25)
+  q3 <- quantile(x, 0.75)
+  iqr <- q3 - q1
+  alt <- q1 - 1.5 * iqr
+  ust <- q3 + 1.5 * iqr
+  c(alt_sinir = unname(alt), ust_sinir = unname(ust),
+    alt_aykiri = sum(x < alt), ust_aykiri = sum(x > ust))
+}
+
+sayisal_odak <- c("SalePrice", "Gr.Liv.Area", "Lot.Area", "Year.Built", "Total.Bsmt.SF")
+t(sapply(temiz[, sayisal_odak], iqr_aykiri))
+```
+
+```{r kutu-grafikleri, fig.width=10, fig.height=4}
+kutu_grafikleri <- function() {
+  par(mfrow = c(1, 3))
+  boxplot(temiz$SalePrice / 1000, main = "Satış fiyatı", ylab = "Bin USD", col = "grey85")
+  boxplot(temiz$Gr.Liv.Area, main = "Yaşam alanı", ylab = "ft²", col = "grey85")
+  boxplot(temiz$Year.Built, main = "Yapım yılı", ylab = "Yıl", col = "grey85")
+  par(mfrow = c(1, 1))
+}
+kutu_grafikleri()
+
+png(here("output", "figures", "02_kutu_grafikleri.png"), width = 1100, height = 450, res = 110)
+kutu_grafikleri()
+invisible(dev.off())
+```
+
+## 3.3 Z-skoru ile kontrol
+
+Z-skoru bir değerin ortalamadan kaç standart sapma uzakta olduğunu gösterir. |z| > 3 olan değerler genellikle aykırı kabul edilir.
+
+```{r z-skoru}
+z_fiyat <- (temiz$SalePrice - mean(temiz$SalePrice)) / sd(temiz$SalePrice)
+z_alan  <- (temiz$Gr.Liv.Area - mean(temiz$Gr.Liv.Area)) / sd(temiz$Gr.Liv.Area)
+c(fiyat_z3_ustu = sum(abs(z_fiyat) > 3), alan_z3_ustu = sum(abs(z_alan) > 3))
+```
+
+## 3.4 İki değişkeni birlikte incele
+
+Tek tek bakınca aykırı görünen bir ev, iki değişkene birlikte bakınca gayet normal olabilir (büyük ev → yüksek fiyat). Asıl şüpheli olanlar **genel örüntüye uymayan** evlerdir.
+
+```{r sacilim-aykiri, fig.width=8, fig.height=5.5}
+buyuk_ev <- temiz$Gr.Liv.Area > 4000
+temiz[buyuk_ev, c("Gr.Liv.Area", "SalePrice", "Overall.Qual", "Neighborhood", "Sale.Condition")]
+
+sacilim_grafigi <- function() {
+  plot(temiz$Gr.Liv.Area, temiz$SalePrice / 1000,
+       pch = 16, col = ifelse(buyuk_ev, "red", rgb(0, 0, 0, 0.3)),
+       xlab = "Zemin üstü yaşam alanı (ft²)", ylab = "Satış fiyatı (bin USD)",
+       main = "Yaşam alanı ve fiyat (kırmızı: > 4000 ft²)")
+  abline(v = 4000, lty = 2, col = "red")
+}
+sacilim_grafigi()
+
+png(here("output", "figures", "03_alan_fiyat_aykiri.png"), width = 900, height = 620, res = 110)
+sacilim_grafigi()
+invisible(dev.off())
+```
+
+## 3.5 Karar
+
+```{r aykiri-cikar}
+temiz2 <- temiz[temiz$Gr.Liv.Area <= 4000, ]
+c(once = nrow(temiz), sonra = nrow(temiz2), cikarilan = nrow(temiz) - nrow(temiz2))
+saveRDS(temiz2, here("data", "clean", "ames_temiz.rds"))
+```
+
+**Yorumum (Adım 3):** Aykırı değerleri iki yöntemle inceledim. IQR yöntemine göre satış fiyatında 137, yaşam alanında 74 ve arsa alanında 126 olası aykırı gözlem bulunuyor; z-skoru yönteminde ise |z| > 3 olan 45 fiyat ve 24 yaşam alanı değeri var. Ancak bu değerlerin hepsi hatalı değil. Örneğin `Total.Bsmt.SF` değişkeninde alt uçta görünen 78 gözlem, bodrumu olmayan (değeri 0 olan) evler; `Year.Built` değişkenindeki 9 alt aykırı da 1885'ten önce yapılmış tarihi evler. Bunlar gerçek değerler olduğu için veride kaldı.
+
+137 pahalı ev aykırı görünse de büyüklük ve kaliteleriyle uyumlu, gerçek satışlar oldukları için tuttum. Bu evlerin modele etkisini Adım 4'te fiyata log dönüşümü uygulayarak azaltacağım. Yaşam alanı ile fiyatı birlikte gösteren saçılım grafiğinde ise 4000 ft²'den büyük 5 ev genel örüntünün dışında kalıyor. Bunların 3'ü en yüksek kalitede olmasına rağmen çok düşük fiyata satılmış ve satış durumları "Partial" (tamamlanmamış evin kısmi satışı); bu nedenle fiyatları evin gerçek değerini yansıtmıyor ve alan–fiyat ilişkisini aşağı doğru bozuyor. Diğer 2 ev de veri setinin geri kalanından çok uzakta kalıyor. Veri setinin yazarı De Cock (2011) da 4000 ft²'den büyük evlerin çıkarılmasını öneriyor. Bu 5 evi çıkardıktan sonra analizde 2916 gözlem kaldı.
