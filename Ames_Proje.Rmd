@@ -65,3 +65,120 @@ sort(table(ames$Neighborhood))[1:5]    # en az gözlemi olan 5 mahalle
 2. **`Overall.Qual` değişkeninin türü:** Değişken 1–10 arası tam sayılarla kodlanmış olsa da **sıralı kategorik (ordinal)** bir değişkendir. Değerler arasında bir sıra vardır (7, 5'ten daha kalitelidir), ancak aralıkların eşit olduğu garanti değildir: 4'ten 5'e geçiş ile 9'dan 10'a geçiş aynı kalite farkını ifade etmeyebilir. Değişkenin yalnızca 10 farklı değer alması da onu sürekli bir ölçümden ayırır. Değişken tablosunda türünü "sıralı kategorik (1–10 puan)", rolünü "bağımsız değişken" olarak yazacağım. Modelde hem sayısal hem de faktör olarak denenebilir.
 
 3. **Az gözlemli mahalleler ve H4:** Veride 28 mahalle var, ancak Landmrk'ta yalnızca 1, GrnHill'de 2, Greens'te 8 ev bulunuyor. Bu kadar az gözlemle bir mahallenin "tipik fiyatı" güvenilir biçimde tahmin edilemez: tek bir evin fiyatı o mahallenin ortalamasının tamamını belirler ve sonuç şansa çok bağlı olur. Ayrıca veri eğitim ve test kümesine bölündüğünde bu mahallelerdeki evler kümelerden birinde hiç yer almayabilir ve model o mahalleyi tanımaz. Bu nedenle H4'ü sınarken çok az gözlemi olan mahalleleri "Diğer" adlı tek bir grupta birleştirmeyi planlıyorum.
+
+# Adım 2 — Eksik veri analizi
+
+## 2.1 Eksikleri say
+
+Bu veri setinde iki tür "boşluk" var. Veri setinin belgelerine göre `NA` yazan hücreler çoğunlukla **"bu özellik evde yok"** anlamına geliyor (ör. havuz yok). Tamamen **boş bırakılmış hücreler ("")** ise gerçekten bilinmeyen değerler. İkisini ayrı ayrı sayıyorum.
+
+```{r eksik-say}
+na_sayisi  <- colSums(is.na(ames))
+bos_sayisi <- sapply(ames, function(x) sum(x == "", na.rm = TRUE))
+
+eksik_tablo <- data.frame(degisken  = names(ames),
+                          NA_sayisi = na_sayisi,
+                          bos_hucre = bos_sayisi,
+                          row.names = NULL)
+eksik_tablo <- eksik_tablo[eksik_tablo$NA_sayisi > 0 | eksik_tablo$bos_hucre > 0, ]
+eksik_tablo$NA_yuzde <- round(eksik_tablo$NA_sayisi / nrow(ames) * 100, 1)
+eksik_tablo <- eksik_tablo[order(-eksik_tablo$NA_sayisi), ]
+eksik_tablo
+```
+
+```{r eksik-grafik, fig.width=8, fig.height=6}
+ilk15 <- head(eksik_tablo, 15)
+
+eksik_grafigi <- function() {
+  par(mar = c(4, 9, 3, 1))
+  barplot(rev(ilk15$NA_yuzde), names.arg = rev(ilk15$degisken),
+          horiz = TRUE, las = 1, col = "grey60",
+          xlab = "Eksik yüzdesi (%)", main = "En çok NA içeren 15 değişken")
+  abline(v = 50, lty = 2, col = "red")
+}
+
+eksik_grafigi()   # ekranda göster
+
+# Rapor ve video için dosyaya kaydet
+png(here("output", "figures", "01_eksik_veri.png"), width = 900, height = 650, res = 110)
+eksik_grafigi()
+invisible(dev.off())
+```
+
+## 2.2 "Özellik yok" anlamındaki NA'ları yeniden kodla
+
+Havuzu, garajı, bodrumu, şöminesi olmayan evlerde ilgili sütunlar NA. Bunlar eksik bilgi değil, bilinen bir durum. Bu yüzden onları silmek ya da medyanla doldurmak yerine **"Yok"** diye yeni bir kategoriye çeviriyorum. Boş hücreleri ("") ise gerçek eksik olarak NA'ya çeviriyorum.
+
+```{r yok-kodla}
+yok_sutunlari <- c("Alley", "Bsmt.Qual", "Bsmt.Cond", "Bsmt.Exposure",
+                   "BsmtFin.Type.1", "BsmtFin.Type.2", "Fireplace.Qu",
+                   "Garage.Type", "Garage.Finish", "Garage.Qual", "Garage.Cond",
+                   "Pool.QC", "Fence", "Misc.Feature")
+
+temiz <- ames   # ham veriyi bozmamak için kopya üzerinde çalışıyorum
+
+for (s in yok_sutunlari) {
+  temiz[[s]][is.na(temiz[[s]])] <- "Yok"
+}
+
+# Boş hücreler ("") = gerçekten bilinmeyen değer -> NA
+for (s in names(temiz)) {
+  if (is.character(temiz[[s]])) temiz[[s]][temiz[[s]] == ""] <- NA
+}
+
+table(ames$Pool.QC, useNA = "ifany")    # önce
+table(temiz$Pool.QC, useNA = "ifany")   # sonra
+
+kalan <- colSums(is.na(temiz))
+sort(kalan[kalan > 0], decreasing = TRUE)   # gerçek eksikler
+```
+
+## 2.3 Gerçek eksikleri ele al
+
+Her değişken için eksiklik oranına ve nedenine göre farklı bir yol seçiyorum:
+
+| Değişken | Eksik | Yöntem | Gerekçe |
+|---|---|---|---|
+| `Lot.Frontage` | 490 (%16,7) | Mahalle medyanı ile doldurma | Arsa cephesi aynı mahalledeki evlerde benzer; genel medyandan daha gerçekçi |
+| `Mas.Vnr.Type`, `Mas.Vnr.Area` | 23 (%0,8) | "None" ve 0 | Taş/tuğla kaplama bilgisi girilmemiş; en sık değer "kaplama yok" |
+| `Garage.Yr.Blt` | 159 (%5,4) | Değişkeni çıkarma | Garajı olmayan evlerde anlamsız; `Year.Built` ile çok benzer bilgi taşıyor |
+| Diğerleri (birkaç satır) | < %0,5 | Satırı silme | Çok az satır; silmek sonucu etkilemez |
+
+```{r gercek-eksik}
+# 1) Lot.Frontage: önce mahalle medyanı, mahallede hiç değer yoksa genel medyan
+once_medyan <- median(temiz$Lot.Frontage, na.rm = TRUE)
+mahalle_medyan <- ave(temiz$Lot.Frontage, temiz$Neighborhood,
+                      FUN = function(x) median(x, na.rm = TRUE))
+eksik_lf <- is.na(temiz$Lot.Frontage)
+temiz$Lot.Frontage[eksik_lf] <- mahalle_medyan[eksik_lf]
+temiz$Lot.Frontage[is.na(temiz$Lot.Frontage)] <- once_medyan
+
+# 2) Kaplama bilgisi
+temiz$Mas.Vnr.Type[is.na(temiz$Mas.Vnr.Type)] <- "None"
+temiz$Mas.Vnr.Area[is.na(temiz$Mas.Vnr.Area)] <- 0
+
+# 3) Garaj yapım yılı: değişkeni çıkar
+temiz$Garage.Yr.Blt <- NULL
+
+# 4) Kalan az sayıdaki eksik satırı sil
+silinecek <- sum(!complete.cases(temiz))
+silinecek
+temiz <- temiz[complete.cases(temiz), ]
+
+c(satir_once = nrow(ames), satir_sonra = nrow(temiz), kalan_NA = sum(is.na(temiz)))
+c(lot_frontage_medyan_once = once_medyan, sonra = median(temiz$Lot.Frontage))
+```
+
+```{r temiz-kaydet}
+saveRDS(temiz, here("data", "clean", "ames_temiz.rds"))
+```
+
+**Yorumum (Adım 2):**
+
+İlk bakışta veri seti çok eksikli görünüyor: `Pool.QC` değişkeninde %99,6, `Misc.Feature` değişkeninde %96,4, `Alley` değişkeninde %93,2 ve `Fence` değişkeninde %80,5 oranında NA var. Ancak veri setinin belgelerini incelediğimde bu NA'ların büyük çoğunluğunun eksik bilgi olmadığını, **"bu özellik evde yok"** anlamına geldiğini gördüm. Örneğin 2930 evin yalnızca 13'ünde havuz bulunuyor; geri kalan 2917 evin havuz kalitesi sorulamayacağı için NA olarak kodlanmış. Bodrum, garaj, şömine, çit ve sokak erişimi sütunlarındaki NA'lar da aynı şekilde yorumlanmalı.
+
+Bu NA'ları **silmedim**, çünkü silseydim havuzu olmayan neredeyse bütün evleri, yani verinin tamamına yakınını kaybederdim. **Medyanla ya da en sık değerle de doldurmadım**, çünkü bu, havuzu olmayan evlere var olmayan bir havuz kalitesi atamak anlamına gelirdi ve veriyi gerçekte olmayan bir bilgiyle bozardı. Bunun yerine 14 sütundaki bu NA'ları **"Yok"** adlı yeni bir kategoriye çevirdim. Böylece "havuzu yok" bilgisi korunuyor ve modelde fiyatı açıklayan bir özellik olarak kullanılabiliyor.
+
+Gerçekten bilinmeyen değerler (boş hücreler ve sayısal sütunlardaki NA'lar) çok daha az. Bunlar için değişkene göre farklı yöntemler kullandım. En fazla gerçek eksik `Lot.Frontage` (arsa cephesi) değişkeninde (490 ev, %16,7). Bu değişkeni genel medyanla doldurmak yerine her evin **kendi mahallesinin medyanıyla** doldurdum, çünkü aynı mahalledeki evlerin arsa yapıları birbirine benzer. Doldurmadan sonra medyan 68'den 70'e çıktı. Bu küçük değişim, doldurmanın dağılımın merkezini fazla kaydırmadığını gösteriyor. Ancak 490 eve tahmini bir değer atadığım için bu değişkenin değişkenliği gerçekte olduğundan biraz küçük görünebilir ve yorumlarken bu sınırlılığı dikkate almam gerekiyor. Kaplama bilgisi eksik olan 23 evde kaplama tipini "None", alanını 0 yaptım. `Garage.Yr.Blt` değişkenini ise garajı olmayan evlerde anlamsız olduğu ve `Year.Built` ile büyük ölçüde aynı bilgiyi taşıdığı için analizden çıkardım. Bodrum ve garaj bilgileri tutarsız girilmiş 9 satırı (%0,3) sildim. Bu kadar az satırın silinmesi sonuçları etkilemez.
+
+Temizlik sonunda veri setinde **2921 gözlem kaldı ve hiç eksik değer yok.** Temiz veriyi `data/clean/ames_temiz.rds` dosyasına kaydettim ve sonraki adımlarda bu dosyayı kullanacağım.
