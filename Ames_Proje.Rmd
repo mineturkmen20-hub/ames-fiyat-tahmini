@@ -269,3 +269,194 @@ saveRDS(temiz2, here("data", "clean", "ames_temiz.rds"))
 **Yorumum (Adım 3):** Aykırı değerleri iki yöntemle inceledim. IQR yöntemine göre satış fiyatında 137, yaşam alanında 74 ve arsa alanında 126 olası aykırı gözlem bulunuyor; z-skoru yönteminde ise |z| > 3 olan 45 fiyat ve 24 yaşam alanı değeri var. Ancak bu değerlerin hepsi hatalı değil. Örneğin `Total.Bsmt.SF` değişkeninde alt uçta görünen 78 gözlem, bodrumu olmayan (değeri 0 olan) evler; `Year.Built` değişkenindeki 9 alt aykırı da 1885'ten önce yapılmış tarihi evler. Bunlar gerçek değerler olduğu için veride kaldı.
 
 137 pahalı ev aykırı görünse de büyüklük ve kaliteleriyle uyumlu, gerçek satışlar oldukları için tuttum. Bu evlerin modele etkisini Adım 4'te fiyata log dönüşümü uygulayarak azaltacağım. Yaşam alanı ile fiyatı birlikte gösteren saçılım grafiğinde ise 4000 ft²'den büyük 5 ev genel örüntünün dışında kalıyor. Bunların 3'ü en yüksek kalitede olmasına rağmen çok düşük fiyata satılmış ve satış durumları "Partial" (tamamlanmamış evin kısmi satışı); bu nedenle fiyatları evin gerçek değerini yansıtmıyor ve alan–fiyat ilişkisini aşağı doğru bozuyor. Diğer 2 ev de veri setinin geri kalanından çok uzakta kalıyor. Veri setinin yazarı De Cock (2011) da 4000 ft²'den büyük evlerin çıkarılmasını öneriyor. Bu 5 evi çıkardıktan sonra analizde 2916 gözlem kaldı.
+
+# Adım 4 — Keşifsel veri analizi
+
+```{r kva-yukle}
+temiz <- readRDS(here("data", "clean", "ames_temiz.rds"))
+dim(temiz)
+```
+
+## 4.1 Temel istatistikler
+
+```{r temel-istatistik}
+sayisal_odak <- c("SalePrice", "Gr.Liv.Area", "Overall.Qual", "Year.Built",
+                  "Total.Bsmt.SF", "Garage.Area", "Lot.Area")
+
+ozet <- data.frame(
+  degisken = sayisal_odak,
+  ortalama = sapply(temiz[, sayisal_odak], mean),
+  medyan   = sapply(temiz[, sayisal_odak], median),
+  min      = sapply(temiz[, sayisal_odak], min),
+  maks     = sapply(temiz[, sayisal_odak], max),
+  ss       = sapply(temiz[, sayisal_odak], sd),
+  row.names = NULL
+)
+ozet[, -1] <- round(ozet[, -1], 1)
+ozet
+```
+
+## 4.2 Hedef değişkenin dağılımı ve log dönüşümü
+
+```{r carpiklik}
+# Çarpıklık katsayısı: 0'a yakınsa simetrik, pozitifse sağa çarpık
+carpiklik <- function(x) mean((x - mean(x))^3) / sd(x)^3
+
+temiz$log_fiyat <- log(temiz$SalePrice)
+c(fiyat = carpiklik(temiz$SalePrice), log_fiyat = carpiklik(temiz$log_fiyat))
+```
+
+```{r fiyat-dagilim, fig.width=10, fig.height=4}
+fiyat_dagilim <- function() {
+  par(mfrow = c(1, 2))
+  hist(temiz$SalePrice / 1000, breaks = 40, col = "grey80",
+       main = "Satış fiyatı", xlab = "Bin USD")
+  abline(v = mean(temiz$SalePrice) / 1000, col = "blue", lwd = 2)
+  abline(v = median(temiz$SalePrice) / 1000, col = "red", lwd = 2, lty = 2)
+  legend("topright", c("Ortalama", "Medyan"), col = c("blue", "red"),
+         lty = c(1, 2), lwd = 2, bty = "n")
+  hist(temiz$log_fiyat, breaks = 40, col = "grey80",
+       main = "log(Satış fiyatı)", xlab = "log(USD)")
+  par(mfrow = c(1, 1))
+}
+fiyat_dagilim()
+
+png(here("output", "figures", "04_fiyat_log_dagilim.png"), width = 1100, height = 450, res = 110)
+fiyat_dagilim()
+invisible(dev.off())
+```
+
+## 4.3 H1 — Yaşam alanı ve fiyat
+
+```{r h1-alan, fig.width=8, fig.height=5.5}
+cor(temiz$Gr.Liv.Area, temiz$SalePrice)
+cor(temiz$Gr.Liv.Area, temiz$log_fiyat)
+
+h1_grafik <- function() {
+  plot(temiz$Gr.Liv.Area, temiz$log_fiyat, pch = 16, col = rgb(0, 0, 0, 0.25),
+       xlab = "Zemin üstü yaşam alanı (ft²)", ylab = "log(Satış fiyatı)",
+       main = "H1: Yaşam alanı arttıkça fiyat artar mı?")
+  abline(lm(log_fiyat ~ Gr.Liv.Area, data = temiz), col = "red", lwd = 2)
+}
+h1_grafik()
+
+png(here("output", "figures", "05_h1_alan_fiyat.png"), width = 900, height = 620, res = 110)
+h1_grafik()
+invisible(dev.off())
+```
+
+## 4.4 H2 — Genel kalite ve fiyat
+
+```{r h2-kalite, fig.width=8, fig.height=5.5}
+aggregate(SalePrice ~ Overall.Qual, data = temiz,
+          FUN = function(x) c(n = length(x), medyan = median(x)))
+
+h2_grafik <- function() {
+  boxplot(SalePrice / 1000 ~ Overall.Qual, data = temiz, col = "grey85",
+          xlab = "Genel kalite (1–10)", ylab = "Satış fiyatı (bin USD)",
+          main = "H2: Kalite arttıkça fiyat artar mı?")
+}
+h2_grafik()
+
+png(here("output", "figures", "06_h2_kalite_fiyat.png"), width = 900, height = 620, res = 110)
+h2_grafik()
+invisible(dev.off())
+```
+
+## 4.5 H3 — Yapım yılı ve fiyat
+
+```{r h3-yil, fig.width=8, fig.height=5.5}
+cor(temiz$Year.Built, temiz$log_fiyat)
+
+h3_grafik <- function() {
+  plot(temiz$Year.Built, temiz$log_fiyat, pch = 16, col = rgb(0, 0, 0, 0.25),
+       xlab = "Yapım yılı", ylab = "log(Satış fiyatı)",
+       main = "H3: Yeni evler daha mı pahalı?")
+  lines(lowess(temiz$Year.Built, temiz$log_fiyat), col = "red", lwd = 2)
+}
+h3_grafik()
+
+png(here("output", "figures", "07_h3_yil_fiyat.png"), width = 900, height = 620, res = 110)
+h3_grafik()
+invisible(dev.off())
+```
+
+## 4.6 H4 — Mahalle ve fiyat
+
+30'dan az evi olan mahalleleri "Diger" grubunda birleştiriyorum (Adım 1'deki karar).
+
+```{r h4-mahalle, fig.width=10, fig.height=6}
+mahalle_n <- table(temiz$Neighborhood)
+kucuk_mahalleler <- names(mahalle_n[mahalle_n < 30])
+kucuk_mahalleler
+
+temiz$Mahalle <- ifelse(temiz$Neighborhood %in% kucuk_mahalleler, "Diger", temiz$Neighborhood)
+length(unique(temiz$Mahalle))
+
+# Mahalleleri medyan fiyata göre sırala
+sira <- names(sort(tapply(temiz$SalePrice, temiz$Mahalle, median)))
+temiz$Mahalle <- factor(temiz$Mahalle, levels = sira)
+
+h4_grafik <- function() {
+  par(mar = c(7, 4, 3, 1))
+  boxplot(SalePrice / 1000 ~ Mahalle, data = temiz, las = 2, col = "grey85",
+          xlab = "", ylab = "Satış fiyatı (bin USD)",
+          main = "H4: Fiyat mahalleye göre değişiyor mu?")
+  par(mar = c(5, 4, 4, 2) + 0.1)
+}
+h4_grafik()
+
+png(here("output", "figures", "08_h4_mahalle_fiyat.png"), width = 1100, height = 650, res = 110)
+h4_grafik()
+invisible(dev.off())
+```
+
+## 4.7 Korelasyon ısı haritası
+
+```{r korelasyon, fig.width=8, fig.height=7}
+kor_degiskenler <- c("log_fiyat", "Gr.Liv.Area", "Overall.Qual", "Year.Built",
+                     "Total.Bsmt.SF", "Garage.Area", "Garage.Cars",
+                     "Full.Bath", "Lot.Area", "Year.Remod.Add")
+kor <- cor(temiz[, kor_degiskenler])
+round(kor, 2)
+
+# log_fiyat ile en güçlü ilişkiler
+sort(kor[, "log_fiyat"], decreasing = TRUE)
+
+isi_haritasi <- function() {
+  renkler <- colorRampPalette(c("#2166AC", "white", "#B2182B"))(41)
+  par(mar = c(8, 8, 3, 1))
+  image(1:ncol(kor), 1:nrow(kor), kor[, nrow(kor):1], col = renkler,
+        zlim = c(-1, 1), axes = FALSE, xlab = "", ylab = "",
+        main = "Korelasyon ısı haritası")
+  axis(1, 1:ncol(kor), colnames(kor), las = 2, cex.axis = 0.8)
+  axis(2, 1:nrow(kor), rev(rownames(kor)), las = 1, cex.axis = 0.8)
+  z <- kor[, nrow(kor):1]
+  text(rep(1:nrow(z), times = ncol(z)), rep(1:ncol(z), each = nrow(z)),
+       round(as.vector(z), 2), cex = 0.7)
+  par(mar = c(5, 4, 4, 2) + 0.1)
+}
+isi_haritasi()
+
+png(here("output", "figures", "09_korelasyon.png"), width = 900, height = 800, res = 110)
+isi_haritasi()
+invisible(dev.off())
+```
+
+```{r kva-kaydet}
+saveRDS(temiz, here("data", "clean", "ames_model.rds"))
+```
+
+**Yorumum (Adım 4):**
+
+**Hedef değişken ve log dönüşümü:** Satış fiyatının çarpıklık katsayısı 1,59. Bu, dağılımın belirgin biçimde sağa çarpık olduğunu gösteriyor; histogramda da fiyatların çoğu 100–250 bin USD arasında toplanırken sağda uzun bir kuyruk görülüyor ve ortalama (180.368 USD) medyanın (160.000 USD) sağında kalıyor. Fiyatın logaritmasını aldığımda çarpıklık −0,04'e düştü ve dağılım neredeyse simetrik hâle geldi. Bu nedenle modelde hedef değişken olarak `log(SalePrice)` kullanacağım. Böylece pahalı evler modeli kendilerine doğru aşırı çekmeyecek ve doğrusal regresyonun varsayımlarına daha uygun bir yapı elde edeceğim.
+
+**H1 (yaşam alanı):** Yaşam alanı ile log fiyat arasındaki korelasyon 0,71. Saçılım grafiğinde noktalar sol alttan sağ üste doğru belirgin bir bulut oluşturuyor ve eğilim çizgisi pozitif. Bu sonuç H1'i güçlü biçimde destekliyor: daha büyük evler daha yüksek fiyatla satılıyor.
+
+**H2 (genel kalite):** Dört hipotez arasında en güçlü destek H2'de görülüyor; kalite ile log fiyat arasındaki korelasyon 0,83 ve bu, incelediğim değişkenler arasındaki en yüksek değer. Kutu grafiğinde medyan fiyat kalite 1'de yaklaşık 50 bin USD iken kalite 10'da 453 bin USD'ye çıkıyor ve medyanlar her kalite düzeyinde kesintisiz yükseliyor. Kutular özellikle orta ve üst kalite düzeylerinde birbirinden net biçimde ayrılıyor. İlginç bir bulgu olarak, kalite arttıkça iki düzey arasındaki fiyat farkı da büyüyor: kalite 5'ten 6'ya geçişte medyan fiyat yaklaşık 26 bin USD artarken, 9'dan 10'a geçişte yaklaşık 93 bin USD artıyor. Yani kalitenin fiyata etkisi doğrusal değil, oransal; bu da log dönüşümünün neden uygun olduğunu destekliyor. Ayrıca yüksek kalite düzeylerinde kutuların uzaması, pahalı evlerde fiyatların daha değişken olduğunu gösteriyor.
+
+**H3 (yapım yılı):** Yapım yılı ile log fiyat arasındaki korelasyon 0,62; ilişki pozitif ancak H1 ve H2'ye göre daha zayıf. Eğilim eğrisi 1950 öncesinde neredeyse yatay seyrederken 1950'den sonra belirgin biçimde yükseliyor. Bu nedenle H3 kısmen destekleniyor: yeni evler daha pahalı, ancak eski evler arasında yaşın fiyata etkisi sınırlı.
+
+**H4 (mahalle):** 30'dan az evi olan 7 mahalleyi "Diger" grubunda birleştirdikten sonra 22 mahalle grubu kaldı. Medyan fiyat en ucuz mahallede (MeadowV) yaklaşık 90 bin USD iken en pahalı mahallelerde (StoneBr, NridgHt) yaklaşık 320 bin USD; yani mahalleler arasında üç kattan fazla fark var. Bu grafik H4'ü destekliyor gibi görünse de tek başına yeterli değil: pahalı mahallelerdeki evler aynı zamanda daha büyük ve daha kaliteli olabilir. Fiyat farkının büyüklük ve kaliteden bağımsız olarak mahalleden kaynaklanıp kaynaklanmadığını ancak bu değişkenleri birlikte içeren bir modelle sınayabilirim.
+
+**Korelasyon ısı haritası ve modellemeye etkisi:** Log fiyatla en güçlü ilişkiler sırasıyla genel kalite (0,83), yaşam alanı (0,71), garaj kapasitesi (0,68), garaj alanı (0,65) ve bodrum alanında (0,65) görülüyor. Arsa alanının ilişkisi ise zayıf (0,26). Isı haritasında `Garage.Area` ile `Garage.Cars` arasında 0,89'luk çok yüksek bir korelasyon dikkat çekiyor; iki değişken de garajın büyüklüğünü ölçtüğü için modele ikisini birlikte koymak çoklu doğrusal bağlantı sorununa yol açabilir. Bu nedenle modelde yalnızca birini kullanacağım. Genel olarak keşifsel analiz, fiyatı en iyi açıklayan değişkenlerin kalite, büyüklük ve yaş olduğunu, mahallenin de önemli bir rol oynadığını gösteriyor. Bu bulgular, sonraki adımda log fiyatı hedef alan çoklu doğrusal regresyon modeli kurmamın temelini oluşturuyor.
