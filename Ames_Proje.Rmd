@@ -605,4 +605,127 @@ saveRDS(list(model1 = model1, model2 = model2, model3 = model3,
         here("data", "clean", "modeller.rds"))
 ```
 
-**Yorumum (Adım 5):** ...
+**Yorumum (Adım 5):**
+
+**Model seçimi:** Hedef değişkenim olan satış fiyatı sürekli sayısal bir değişken olduğu için problem bir **regresyon** problemi. Bu nedenle ana yöntem olarak çoklu doğrusal regresyonu seçtim: hem tahmin yapabiliyor hem de her değişkenin fiyata etkisini katsayılarla yorumlanabilir biçimde gösteriyor, bu da hipotezlerimi sınamak için gerekli. Keşifsel analizde gördüğüm sağa çarpıklık nedeniyle hedef değişken olarak `log(SalePrice)` kullandım. Karşılaştırma amacıyla aynı değişkenlerle bir regresyon ağacı da kurdum. Modelleri verinin %80'i (2333 ev) ile eğittim, kalan %20'yi (583 ev) değerlendirme için ayırdım.
+
+**Model 1 (H1–H3):** Yalnızca genel kalite, yaşam alanı ve yapım yılını içeren basit model, log fiyattaki değişkenliğin %81'ini açıklıyor (R² = 0,81). Üç değişkenin katsayısı da pozitif ve istatistiksel olarak anlamlı (p < 0,001). Bu sonuç H1, H2 ve H3'ü destekliyor.
+
+**Model 2 ve değişkenlerin etkisi:** Bodrum alanı, garaj kapasitesi ve mahalle eklendiğinde açıklanan değişkenlik %86'ya yükseldi (düzeltilmiş R² = 0,86). Diğer değişkenler sabitken genel kalitedeki 1 puanlık artış fiyatı yaklaşık %11,1, garajdaki 1 araçlık artış %6,0, yaşam alanındaki 100 ft²'lik artış %2,6, evin 10 yıl daha yeni olması %2,2 ve bodrum alanındaki 100 ft²'lik artış %1,6 artırıyor. En etkili değişken açık ara genel kalite. `Garage.Area` değişkenini, `Garage.Cars` ile çok yüksek korelasyonu (0,89) nedeniyle çoklu doğrusal bağlantıyı önlemek için modele almadım.
+
+**H4'ün sınanması:** Mahalleli ve mahallesiz modelleri karşılaştıran F-testinde p-değeri 0,001'in çok altında çıktı ve mahalle eklenince düzeltilmiş R² 0,84'ten 0,86'ya yükseldi. Yani büyüklük, kalite, yaş, bodrum ve garaj sabit tutulduğunda bile mahalle fiyatı anlamlı biçimde etkiliyor; **H4 destekleniyor.** Burada beklenmedik bir bulgu ortaya çıktı: keşifsel analizde en pahalı görünen mahalleler StoneBr ve NridgHt iken, evlerin özellikleri sabit tutulduğunda en yüksek mahalle primi Crawfor (referans mahalle MeadowV'ye göre yaklaşık %36) ve ClearCr (%32) mahallelerinde görülüyor. Bu, StoneBr evlerinin yüksek fiyatının büyük ölçüde evlerin kendi özelliklerinden kaynaklandığını, Crawfor'da ise aynı özellikteki bir evin sırf konumu nedeniyle daha pahalıya satıldığını gösteriyor.
+
+**Varsayım kontrolü:** Artık–tahmin grafiğinde artıklar sıfır çizgisi etrafında belirgin bir örüntü olmadan dağılıyor; bu, doğrusal modelin veriye genel olarak uygun olduğunu gösteriyor. Q-Q grafiğinde artıklar orta bölgede normal dağılıma çok yakın, ancak sol uçta çizgiden ayrılıyor. Bu, modelin az sayıda evin fiyatını gerçekte olduğundan belirgin biçimde yüksek tahmin ettiği anlamına geliyor; bu evler muhtemelen normal piyasa koşullarında gerçekleşmeyen satışlar ve modelin bir sınırlılığı olarak değerlendirilmeli.
+
+**Karar ağacı:** Ağacın ilk ve en önemli bölünmesi genel kaliteye göre (kalite < 6,5) yapılıyor; ardından garaj kapasitesi, bodrum alanı ve yaşam alanı geliyor. Değişken önemi sıralamasında da genel kalite %33,5 ile ilk sırada. Bu, iki farklı yöntemin de kaliteyi fiyatın en önemli belirleyicisi olarak gösterdiği ve H2'nin en güçlü destek gören hipotez olduğu anlamına geliyor.
+
+# Adım 6 — Model değerlendirme
+
+## 6.1 Metrikleri tanımla
+
+```{r metrikler}
+library(rpart)   # karar ağacıyla tahmin yapabilmek için
+modeller <- readRDS(here("data", "clean", "modeller.rds"))
+model1 <- modeller$model1
+model2 <- modeller$model2
+model3 <- modeller$model3
+egitim <- modeller$egitim
+test   <- modeller$test
+
+# Tahminler log ölçekte; exp() ile dolara geri çeviriyorum
+rmse <- function(gercek, tahmin) sqrt(mean((gercek - tahmin)^2))
+mae  <- function(gercek, tahmin) mean(abs(gercek - tahmin))
+mape <- function(gercek, tahmin) mean(abs((gercek - tahmin) / gercek)) * 100
+r2   <- function(gercek, tahmin) 1 - sum((gercek - tahmin)^2) / sum((gercek - mean(gercek))^2)
+```
+
+## 6.2 Test kümesinde tahmin ve karşılaştırma
+
+Karşılaştırmaya bir de **"temel model"** ekliyorum: her ev için eğitim verisindeki medyan fiyatı tahmin eden, hiçbir değişken kullanmayan en basit tahmin. Gerçek bir model bundan çok daha iyi olmalı.
+
+```{r test-tahmin}
+tahminler <- data.frame(
+  gercek  = test$SalePrice,
+  temel   = median(egitim$SalePrice),
+  model1  = exp(predict(model1, newdata = test)),
+  model2  = exp(predict(model2, newdata = test)),
+  model3  = exp(predict(model3, newdata = test))
+)
+
+model_adlari <- c(temel  = "Temel model (medyan)",
+                  model1 = "Model 1: Basit regresyon",
+                  model2 = "Model 2: Genişletilmiş regresyon",
+                  model3 = "Model 3: Karar ağacı")
+
+sonuc <- data.frame(
+  model = model_adlari,
+  RMSE  = sapply(names(model_adlari), function(m) rmse(tahminler$gercek, tahminler[[m]])),
+  MAE   = sapply(names(model_adlari), function(m) mae(tahminler$gercek, tahminler[[m]])),
+  MAPE  = sapply(names(model_adlari), function(m) mape(tahminler$gercek, tahminler[[m]])),
+  R2    = sapply(names(model_adlari), function(m) r2(tahminler$gercek, tahminler[[m]])),
+  row.names = NULL
+)
+sonuc$RMSE <- round(sonuc$RMSE)
+sonuc$MAE  <- round(sonuc$MAE)
+sonuc$MAPE <- round(sonuc$MAPE, 1)
+sonuc$R2   <- round(sonuc$R2, 3)
+sonuc
+```
+
+```{r aic}
+# AIC yalnızca regresyon modelleri için hesaplanabilir; düşük olan daha iyi
+c(model1_AIC = AIC(model1), model2_AIC = AIC(model2))
+```
+
+## 6.3 Gerçek ve tahmin edilen fiyatlar
+
+```{r gercek-tahmin, fig.width=10, fig.height=4.8}
+gercek_tahmin_grafigi <- function() {
+  par(mfrow = c(1, 2))
+  sinir <- range(c(tahminler$gercek, tahminler$model2, tahminler$model3)) / 1000
+  plot(tahminler$gercek / 1000, tahminler$model2 / 1000, pch = 16,
+       col = rgb(0, 0, 0, 0.35), xlim = sinir, ylim = sinir,
+       xlab = "Gerçek fiyat (bin USD)", ylab = "Tahmin (bin USD)",
+       main = "Model 2: Genişletilmiş regresyon")
+  abline(0, 1, col = "red", lwd = 2)
+  plot(tahminler$gercek / 1000, tahminler$model3 / 1000, pch = 16,
+       col = rgb(0, 0, 0, 0.35), xlim = sinir, ylim = sinir,
+       xlab = "Gerçek fiyat (bin USD)", ylab = "Tahmin (bin USD)",
+       main = "Model 3: Karar ağacı")
+  abline(0, 1, col = "red", lwd = 2)
+  par(mfrow = c(1, 1))
+}
+gercek_tahmin_grafigi()
+
+png(here("output", "figures", "13_gercek_tahmin.png"), width = 1100, height = 520, res = 110)
+gercek_tahmin_grafigi()
+invisible(dev.off())
+```
+
+## 6.4 Hata hangi evlerde büyük?
+
+Test evlerini fiyatlarına göre üç gruba ayırıp en iyi modelin yüzde hatasına bakıyorum.
+
+```{r segment-hata}
+tahminler$segment <- cut(tahminler$gercek,
+                         breaks = quantile(tahminler$gercek, c(0, 1/3, 2/3, 1)),
+                         labels = c("Ucuz", "Orta", "Pahalı"), include.lowest = TRUE)
+tahminler$yuzde_hata <- abs(tahminler$gercek - tahminler$model2) / tahminler$gercek * 100
+
+aggregate(yuzde_hata ~ segment, data = tahminler,
+          FUN = function(x) c(n = length(x), MAPE = round(mean(x), 1)))
+
+# En büyük hatayı yapılan 5 ev
+en_kotu <- order(-tahminler$yuzde_hata)[1:5]
+data.frame(gercek = tahminler$gercek[en_kotu],
+           tahmin = round(tahminler$model2[en_kotu]),
+           yuzde_hata = round(tahminler$yuzde_hata[en_kotu], 1),
+           kalite = test$Overall.Qual[en_kotu],
+           mahalle = test$Mahalle[en_kotu])
+```
+
+```{r sonuc-kaydet}
+write.csv(sonuc, here("output", "model_karsilastirma.csv"), row.names = FALSE)
+```
+
+**Yorumum (Adım 6):** ...

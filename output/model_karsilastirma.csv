@@ -1,0 +1,5 @@
+"model","RMSE","MAE","MAPE","R2"
+"Temel model (medyan)",84133,57694,31.7,-0.083
+"Model 1: Basit regresyon",31234,23199,13.4,0.851
+"Model 2: Genişletilmiş regresyon",25196,18429,10.8,0.903
+"Model 3: Karar ağacı",38426,27004,15.4,0.774
