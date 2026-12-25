@@ -728,4 +728,14 @@ data.frame(gercek = tahminler$gercek[en_kotu],
 write.csv(sonuc, here("output", "model_karsilastirma.csv"), row.names = FALSE)
 ```
 
-**Yorumum (Adım 6):** ...
+**Yorumum (Adım 6):**
+
+Modelleri, eğitim sırasında hiç görmedikleri 583 evlik test kümesinde dört metrikle değerlendirdim. **RMSE** hataların karelerinin ortalamasının kareköküdür ve büyük hatalara daha duyarlıdır; **MAE** tahminlerin gerçek fiyattan ortalama kaç dolar saptığını gösterir ve yorumu en kolay olan metriktir; **MAPE** bu sapmayı yüzde olarak ifade eder; **R²** ise fiyatlardaki değişkenliğin ne kadarının açıklandığını gösterir. Regresyon modellerini ayrıca, model karmaşıklığı ile uyum arasında denge kuran **AIC** ile karşılaştırdım. Kıyaslama noktası olarak her eve eğitim verisinin medyan fiyatını tahmin eden, hiçbir değişken kullanmayan bir temel model de ekledim.
+
+En başarılı model **Model 2 (genişletilmiş regresyon)** oldu: test kümesinde RMSE = 25.196 USD, MAE = 18.429 USD, MAPE = %10,8 ve R² = 0,903. Yani model, hiç görmediği evlerin fiyatını ortalama yaklaşık %11 hatayla tahmin ediyor ve fiyat farklılığının %90'ını açıklıyor. Temel modelin MAE değeri 57.694 USD olduğu için Model 2 tahmin hatasını yaklaşık üçte bire indiriyor. AIC de Model 2'yi tercih ediyor (Model 1: −1417, Model 2: −2140); bu, mahalle, bodrum ve garaj değişkenlerinin modele kattığı bilginin, eklenen karmaşıklığa değdiğini gösteriyor.
+
+**Beklenmedik bulgu:** Başlangıçta karar ağacının daha iyi sonuç vereceğini tahmin etmiştim, ancak ağaç en zayıf model oldu (RMSE = 38.426 USD, MAPE = %15,4, R² = 0,774). Yalnızca üç değişkenli basit regresyon (Model 1) bile ağaçtan daha iyi performans gösterdi. Gerçek ve tahmin edilen fiyatları karşılaştıran grafikte nedeni açıkça görülüyor: regresyonun tahminleri 45 derecelik çizginin etrafında dar bir bulut oluştururken, ağacın tahminleri yatay şeritler hâlinde diziliyor. 4 derinlikteki ağaç yalnızca 13 farklı fiyat tahmin edebiliyor ve aynı yaprağa düşen evlere aynı fiyatı veriyor. Oysa log fiyat ile kalite, alan ve yaş arasındaki ilişki düzgün ve büyük ölçüde doğrusal; regresyon bu ilişkiyi doğrudan yakalarken ağaç onu kaba basamaklarla taklit ediyor.
+
+**Hata dağılımı:** Model 2'nin yüzde hatası ucuz evlerde (%13,0) orta (%10,1) ve pahalı evlere (%9,3) göre daha yüksek. En büyük hatalar ise birkaç olağandışı satışta yoğunlaşıyor; örneğin gerçekte 82.500 USD'ye satılan, kalitesi 7 olan bir ev için model 191.620 USD tahmin etti. Bu tür evlerin düşük fiyatı muhtemelen evin özelliklerinden değil, satışın koşullarından (aile içi satış, haciz vb.) kaynaklanıyor ve Adım 5'teki Q-Q grafiğinin sol ucundaki sapmalarla da tutarlı.
+
+**Hipotezlerin genel değerlendirmesi:** Dört hipotez de verilerle destekleniyor. Fiyatın en güçlü belirleyicisi genel kalite (H2); onu yaşam alanı (H1) ve yapım yılı (H3) izliyor. Mahalle ise büyüklük, kalite ve yaş sabitken bile fiyatı anlamlı biçimde etkiliyor (H4).

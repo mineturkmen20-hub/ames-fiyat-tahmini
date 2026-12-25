@@ -26,12 +26,16 @@ Bir evin satış fiyatını en çok hangi özellikler (yaşam alanı, genel kali
 ## İlerleme
 
 - [x] Adım 1 — Veriyi tanıma ve hipotezler
-- [ ] Adım 2 — Eksik veri analizi
-- [ ] Adım 3 — Aykırı değerler
-- [ ] Adım 4 — Keşifsel veri analizi
-- [ ] Adım 5 — Model
-- [ ] Adım 6 — Değerlendirme
+- [x] Adım 2 — Eksik veri analizi
+- [x] Adım 3 — Aykırı değerler
+- [x] Adım 4 — Keşifsel veri analizi
+- [x] Adım 5 — Model
+- [x] Adım 6 — Değerlendirme
 - [ ] Adım 7 — Rapor ve video
+
+## Sonuç
+
+En başarılı model, log fiyatı hedef alan genişletilmiş doğrusal regresyon oldu: test kümesinde MAE ≈ 18.400 USD, MAPE ≈ %10,8, R² ≈ 0,90. Fiyatın en güçlü belirleyicisi genel kalite; yaşam alanı, yapım yılı ve mahalle de anlamlı etkiye sahip.
 
 ## Veri kaynağı
 
