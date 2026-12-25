@@ -460,3 +460,149 @@ saveRDS(temiz, here("data", "clean", "ames_model.rds"))
 **H4 (mahalle):** 30'dan az evi olan 7 mahalleyi "Diger" grubunda birleştirdikten sonra 22 mahalle grubu kaldı. Medyan fiyat en ucuz mahallede (MeadowV) yaklaşık 90 bin USD iken en pahalı mahallelerde (StoneBr, NridgHt) yaklaşık 320 bin USD; yani mahalleler arasında üç kattan fazla fark var. Bu grafik H4'ü destekliyor gibi görünse de tek başına yeterli değil: pahalı mahallelerdeki evler aynı zamanda daha büyük ve daha kaliteli olabilir. Fiyat farkının büyüklük ve kaliteden bağımsız olarak mahalleden kaynaklanıp kaynaklanmadığını ancak bu değişkenleri birlikte içeren bir modelle sınayabilirim.
 
 **Korelasyon ısı haritası ve modellemeye etkisi:** Log fiyatla en güçlü ilişkiler sırasıyla genel kalite (0,83), yaşam alanı (0,71), garaj kapasitesi (0,68), garaj alanı (0,65) ve bodrum alanında (0,65) görülüyor. Arsa alanının ilişkisi ise zayıf (0,26). Isı haritasında `Garage.Area` ile `Garage.Cars` arasında 0,89'luk çok yüksek bir korelasyon dikkat çekiyor; iki değişken de garajın büyüklüğünü ölçtüğü için modele ikisini birlikte koymak çoklu doğrusal bağlantı sorununa yol açabilir. Bu nedenle modelde yalnızca birini kullanacağım. Genel olarak keşifsel analiz, fiyatı en iyi açıklayan değişkenlerin kalite, büyüklük ve yaş olduğunu, mahallenin de önemli bir rol oynadığını gösteriyor. Bu bulgular, sonraki adımda log fiyatı hedef alan çoklu doğrusal regresyon modeli kurmamın temelini oluşturuyor.
+
+# Adım 5 — Model
+
+## 5.1 Veriyi hazırla ve eğitim/test kümelerine ayır
+
+Modeli verinin %80'i ile **eğitip**, hiç görmediği %20'lik kısımla **test edeceğim**. Böylece modelin yalnızca ezberleyip ezberlemediğini değil, yeni evlerin fiyatını ne kadar iyi tahmin ettiğini ölçebilirim.
+
+```{r model-veri}
+model_veri <- readRDS(here("data", "clean", "ames_model.rds"))
+
+# Modelde kullanacağım değişkenler
+model_veri <- model_veri[, c("SalePrice", "log_fiyat", "Overall.Qual", "Gr.Liv.Area",
+                             "Year.Built", "Total.Bsmt.SF", "Garage.Cars", "Mahalle")]
+str(model_veri)
+
+set.seed(2026)   # aynı rastgele bölmeyi her seferinde tekrar elde etmek için
+egitim_satir <- sample(nrow(model_veri), size = round(0.8 * nrow(model_veri)))
+egitim <- model_veri[egitim_satir, ]
+test   <- model_veri[-egitim_satir, ]
+c(egitim = nrow(egitim), test = nrow(test))
+```
+
+## 5.2 Model 1 — Basit doğrusal regresyon (H1, H2, H3)
+
+Yalnızca hipotezlerimdeki üç sayısal değişkeni kullanıyorum.
+
+```{r model1}
+model1 <- lm(log_fiyat ~ Overall.Qual + Gr.Liv.Area + Year.Built, data = egitim)
+summary(model1)
+```
+
+## 5.3 Model 2 — Genişletilmiş regresyon (H4)
+
+Bodrum alanı, garaj kapasitesi ve mahalleyi ekliyorum. `Garage.Area` değişkenini, `Garage.Cars` ile 0,89 korelasyonlu olduğu için almadım.
+
+```{r model2}
+model2 <- lm(log_fiyat ~ Overall.Qual + Gr.Liv.Area + Year.Built +
+               Total.Bsmt.SF + Garage.Cars + Mahalle, data = egitim)
+summary(model2)$r.squared
+summary(model2)$adj.r.squared
+
+# Katsayıları yorumlanabilir hâle getir.
+# Log modelde (exp(katsayı × artış) - 1) × 100 = fiyattaki yüzde değişim
+katsayi <- coef(model2)[c("Overall.Qual", "Gr.Liv.Area", "Year.Built",
+                          "Total.Bsmt.SF", "Garage.Cars")]
+artis   <- c(1, 100, 10, 100, 1)
+etki <- data.frame(degisken  = names(katsayi),
+                   artis     = c("+1 kalite puanı", "+100 ft² yaşam alanı",
+                                 "+10 yıl daha yeni", "+100 ft² bodrum",
+                                 "+1 araçlık garaj"),
+                   yuzde_etki = round((exp(katsayi * artis) - 1) * 100, 1),
+                   row.names = NULL)
+etki
+```
+
+## 5.4 H4'ün sınanması: mahalle, büyüklük ve kalite sabitken fark yaratıyor mu?
+
+Mahallesiz ve mahalleli iki modeli F-testi ile karşılaştırıyorum. p-değeri küçükse (< 0,05) mahalle, diğer değişkenler sabitken bile fiyatı anlamlı biçimde açıklıyor demektir.
+
+```{r h4-test}
+model2_mahallesiz <- lm(log_fiyat ~ Overall.Qual + Gr.Liv.Area + Year.Built +
+                          Total.Bsmt.SF + Garage.Cars, data = egitim)
+anova(model2_mahallesiz, model2)
+
+c(mahallesiz_R2 = summary(model2_mahallesiz)$adj.r.squared,
+  mahalleli_R2  = summary(model2)$adj.r.squared)
+```
+
+```{r mahalle-etki, fig.width=9, fig.height=6}
+# Diğer her şey sabitken mahallelerin fiyata etkisi (referans mahalleye göre %)
+mahalle_kats <- coef(model2)[grep("^Mahalle", names(coef(model2)))]
+mahalle_etki <- sort(round((exp(mahalle_kats) - 1) * 100, 1))
+names(mahalle_etki) <- sub("^Mahalle", "", names(mahalle_etki))
+referans <- levels(egitim$Mahalle)[1]
+referans
+
+mahalle_grafigi <- function() {
+  par(mar = c(4, 7, 3, 1))
+  barplot(mahalle_etki, horiz = TRUE, las = 1, cex.names = 0.8,
+          col = ifelse(mahalle_etki > 0, "grey40", "grey80"),
+          xlab = paste0("Fiyat farkı (%) — referans: ", referans),
+          main = "Büyüklük, kalite ve yaş sabitken mahalle etkisi")
+  par(mar = c(5, 4, 4, 2) + 0.1)
+}
+mahalle_grafigi()
+
+png(here("output", "figures", "10_mahalle_etkisi.png"), width = 900, height = 650, res = 110)
+mahalle_grafigi()
+invisible(dev.off())
+```
+
+## 5.5 Model varsayımlarının kontrolü
+
+Doğrusal regresyon, hataların (artıkların) rastgele dağılmasını ve yaklaşık normal olmasını varsayar.
+
+```{r artik-grafikleri, fig.width=10, fig.height=4.5}
+artik_grafikleri <- function() {
+  par(mfrow = c(1, 2))
+  plot(fitted(model2), resid(model2), pch = 16, col = rgb(0, 0, 0, 0.3),
+       xlab = "Tahmin edilen log fiyat", ylab = "Artık",
+       main = "Artıklar ve tahminler")
+  abline(h = 0, col = "red", lwd = 2)
+  qqnorm(resid(model2), pch = 16, col = rgb(0, 0, 0, 0.3), main = "Normal Q-Q grafiği")
+  qqline(resid(model2), col = "red", lwd = 2)
+  par(mfrow = c(1, 1))
+}
+artik_grafikleri()
+
+png(here("output", "figures", "11_artik_grafikleri.png"), width = 1100, height = 480, res = 110)
+artik_grafikleri()
+invisible(dev.off())
+```
+
+## 5.6 Model 3 — Karar ağacı
+
+Karşılaştırma için aynı değişkenlerle bir regresyon ağacı kuruyorum. Ağaç, veriyi "kalite 7'den büyük mü?" gibi evet/hayır sorularıyla dallara ayırıyor ve her yaprakta o gruptaki evlerin ortalama fiyatını tahmin ediyor.
+
+```{r model3, fig.width=10, fig.height=7}
+library(rpart)   # R ile birlikte gelir, ayrıca kurulum gerekmez
+
+model3 <- rpart(log_fiyat ~ Overall.Qual + Gr.Liv.Area + Year.Built +
+                  Total.Bsmt.SF + Garage.Cars + Mahalle,
+                data = egitim, method = "anova",
+                control = rpart.control(maxdepth = 4, cp = 0.005))
+
+agac_grafigi <- function() {
+  plot(model3, uniform = TRUE, margin = 0.08, main = "Regresyon ağacı (log fiyat)")
+  text(model3, use.n = TRUE, cex = 0.65, digits = 3)
+}
+agac_grafigi()
+
+png(here("output", "figures", "12_karar_agaci.png"), width = 1200, height = 800, res = 110)
+agac_grafigi()
+invisible(dev.off())
+
+# Değişken önemi (toplamı 100 olacak şekilde)
+round(model3$variable.importance / sum(model3$variable.importance) * 100, 1)
+```
+
+```{r modelleri-kaydet}
+saveRDS(list(model1 = model1, model2 = model2, model3 = model3,
+             egitim = egitim, test = test),
+        here("data", "clean", "modeller.rds"))
+```
+
+**Yorumum (Adım 5):** ...
